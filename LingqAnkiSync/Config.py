@@ -1,5 +1,6 @@
 from .Models.Lingq import Lingq
 from typing import Dict
+from copy import deepcopy
 
 # fmt: off
 lingqLangcodes = [
@@ -9,6 +10,53 @@ lingqLangcodes = [
 ]
 # fmt: on
 
+DEFAULT_INTERVAL_SETTINGS = {
+    "import": {
+        Lingq.LEVEL_1: {"mode": "range", "min": 0, "max": 0},
+        Lingq.LEVEL_2: {"mode": "range", "min": 5, "max": 13},
+        Lingq.LEVEL_3: {"mode": "range", "min": 13, "max": 34},
+        Lingq.LEVEL_4: {"mode": "range", "min": 34, "max": 85},
+        Lingq.LEVEL_KNOWN: {"mode": "range", "min": 85, "max": 170},
+    },
+    "sync": {
+        Lingq.LEVEL_2: 5,
+        Lingq.LEVEL_3: 13,
+        Lingq.LEVEL_4: 34,
+        Lingq.LEVEL_KNOWN: 85,
+    },
+}
+
+MAX_INTERVAL_DAYS = 36500
+
+
+def ValidateIntervalSettings(settings):
+    """Reject invalid saved settings before they affect card scheduling."""
+    if not isinstance(settings, dict) or set(settings) != {"import", "sync"}:
+        raise ValueError("Interval settings must contain import and sync rules.")
+    rules, thresholds = settings["import"], settings["sync"]
+    if not isinstance(rules, dict) or set(rules) != set(Lingq.LEVELS):
+        raise ValueError("Set an import interval for every LingQ level.")
+    for level in Lingq.LEVELS:
+        rule = rules[level]
+        if not isinstance(rule, dict) or rule.get("mode") not in ("fixed", "range"):
+            raise ValueError(f"Choose fixed days or a range for {level}.")
+        keys = {"mode", "days"} if rule["mode"] == "fixed" else {"mode", "min", "max"}
+        if set(rule) != keys:
+            raise ValueError(f"Complete the import interval for {level}.")
+        values = (rule["days"],) if rule["mode"] == "fixed" else (rule["min"], rule["max"])
+        if any(type(value) is not int or not 0 <= value <= MAX_INTERVAL_DAYS for value in values):
+            raise ValueError(f"Use whole days from 0 to {MAX_INTERVAL_DAYS} for {level}.")
+        if rule["mode"] == "range" and rule["min"] > rule["max"]:
+            raise ValueError(f"The start of the {level} range must not exceed its end.")
+    if not isinstance(thresholds, dict) or set(thresholds) != set(Lingq.LEVELS[1:]):
+        raise ValueError("Set sync thresholds for Recognized, Familiar, Learned, and Known.")
+    previous = 0
+    for level in Lingq.LEVELS[1:]:
+        value = thresholds[level]
+        if type(value) is not int or not previous < value <= MAX_INTERVAL_DAYS:
+            raise ValueError(f"The {level} sync threshold must exceed the previous level's threshold.")
+        previous = value
+
 
 class Config:
     def __init__(self, addonManager):
@@ -16,7 +64,7 @@ class Config:
         self.config = self.addonManager.getConfig(__name__)
 
     def _GetConfig(self, fieldName: str) -> str:
-        value = self.config[fieldName]
+        value = self.config.get(fieldName)
         return "" if value is None or value == "" else str(value)
 
     def _SetConfig(self, fieldName: str, set_to: str):
@@ -35,22 +83,39 @@ class Config:
     def SetLanguageCode(self, set_to: str):
         self._SetConfig("languageCode", set_to)
 
-    def GetLevelToInterval(self) -> Dict[str, int]:
-        # Using a default anki ease factor of 2.5, this should make it so
-        # that you need to complete two reviews of a card before it updates in
-        # lingq with a higher known level
-        #
-        # e.g. card pulled from linq with level of 'recognized' (5 day review interval).
-        # we see it and review it once correctly. card will still sync to lingq
-        # as a level of 'recognized' until we see that card again in 32.5 days and review
-        # correctly a second time.
-        #
-        # but also if we hit "easy" just once in anki then that will be sufficient
-        # to increase the level to the next level (except for new cards)
-        return {
-            Lingq.LEVEL_1: 0,
-            Lingq.LEVEL_2: 5,
-            Lingq.LEVEL_3: 13,
-            Lingq.LEVEL_4: 34,
-            Lingq.LEVEL_KNOWN: 85,
-        }
+    def GetDeckForLanguage(self, languageCode: str) -> str:
+        decks = self.config.get("decksByLanguage") or {}
+        return decks.get(languageCode, "")
+
+    def SetDeckForLanguage(self, languageCode: str, deckName: str):
+        decks = dict(self.config.get("decksByLanguage") or {})
+        decks[languageCode] = deckName
+        self._SetConfig("decksByLanguage", decks)
+
+    @staticmethod
+    def DefaultIntervalSettings():
+        return deepcopy(DEFAULT_INTERVAL_SETTINGS)
+
+    def GetIntervalSettingsForLanguage(self, languageCode: str):
+        saved = (self.config.get("intervalSettingsByLanguage") or {}).get(languageCode)
+        if saved is None:
+            return self.DefaultIntervalSettings()
+        ValidateIntervalSettings(saved)
+        return deepcopy(saved)
+
+    def SetIntervalSettingsForLanguage(self, languageCode: str, settings):
+        if languageCode not in lingqLangcodes:
+            raise ValueError("Select a supported LingQ language.")
+        ValidateIntervalSettings(settings)
+        saved = dict(self.config.get("intervalSettingsByLanguage") or {})
+        saved[languageCode] = deepcopy(settings)
+        self._SetConfig("intervalSettingsByLanguage", saved)
+
+    def HasCustomIntervals(self, languageCode: str) -> bool:
+        return self.GetIntervalSettingsForLanguage(languageCode) != self.DefaultIntervalSettings()
+
+    def GetLevelToInterval(self, languageCode: str = None) -> Dict[str, int]:
+        # "new" has no incoming threshold. The remaining values control
+        # both the next-level increase and optional current-level decrease.
+        settings = self.GetIntervalSettingsForLanguage(languageCode or self.GetLanguageCode())
+        return {Lingq.LEVEL_1: 0, **settings["sync"]}

@@ -1,6 +1,8 @@
 import LingqAnkiSync.Converter as Converter
 from LingqAnkiSync.Models import Lingq, AnkiCard
 import pytest
+from unittest.mock import patch
+from LingqAnkiSync.Config import Config
 
 
 @pytest.fixture
@@ -153,6 +155,20 @@ class TestConvertLingqToAnki:
         assert resultAnkiCard.tags == modelLingq.tags
         assert resultAnkiCard.sentence == modelLingq.fragment
         assert resultAnkiCard.importance == modelLingq.importance
+
+    def test_fixed_and_inclusive_range_import_intervals(self, modelLingq):
+        settings = Config.DefaultIntervalSettings()
+        settings["import"]["new"] = {"mode": "fixed", "days": 9}
+        modelLingq.status = 0
+        first = Converter.LingqsToAnkiCards([modelLingq], settings["sync"], settings["import"])
+        assert first[0].interval == 9
+        modelLingq.status = 3
+        modelLingq.extendedStatus = 3
+        settings["import"]["known"] = {"mode": "range", "min": 20, "max": 21}
+        with patch("LingqAnkiSync.Converter.random.randint", return_value=21) as choose:
+            second = Converter.LingqsToAnkiCards([modelLingq], settings["sync"], settings["import"])
+        choose.assert_called_once_with(20, 21)
+        assert second[0].interval == 21
 
 
 class TestCardCanIncreaseStatus:

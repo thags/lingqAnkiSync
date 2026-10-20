@@ -1,5 +1,5 @@
 import pytest
-from requests.exceptions import HTTPError
+from requests.exceptions import HTTPError, Timeout
 from unittest.mock import patch, MagicMock
 from LingqAnkiSync.LingqApi import LingqApi
 from LingqAnkiSync.Models.Lingq import Lingq
@@ -96,6 +96,44 @@ def lingqApiGetLevelResponse():
 
 
 class TestLingqApi:
+    @patch("requests.patch")
+    @patch("requests.get")
+    def test_does_not_lower_remote_level_without_permission(
+        self, request, patch_request, lingqApiGetLevelResponse, sampleLingqObjects
+    ):
+        request.return_value = lingqApiGetLevelResponse(3, 3)
+        assert LingqApi("key", "es").SyncOne(sampleLingqObjects[0]) is None
+        patch_request.assert_not_called()
+
+    @patch("LingqAnkiSync.LingqApi.time.sleep")
+    @patch("requests.get", side_effect=Timeout("slow"))
+    def test_request_times_out_after_bounded_retries(self, request, sleep):
+        with pytest.raises(Timeout):
+            LingqApi("key", "es").GetLingqs(True)
+        assert request.call_count == LingqApi.MAX_ATTEMPTS
+        assert request.call_args.kwargs["timeout"] == LingqApi.REQUEST_TIMEOUT
+        assert sleep.call_count == LingqApi.MAX_ATTEMPTS - 1
+
+    @patch("LingqAnkiSync.LingqApi.time.sleep")
+    @patch("requests.get")
+    def test_rate_limit_retries_twice_then_succeeds(self, request, sleep):
+        limited = MagicMock(status_code=429, headers={"Retry-After": "2"})
+        limited.raise_for_status.side_effect = HTTPError("rate limit")
+        success = MagicMock(status_code=200)
+        request.side_effect = [limited, limited, success]
+        result = LingqApi("key", "es")._GetSinglePage("https://www.lingq.com/api/v3/es/cards")
+        assert result is success
+        assert sleep.call_count == 2
+
+    @patch("requests.get")
+    def test_auth_error_is_not_retried(self, request):
+        response = MagicMock(status_code=401)
+        response.raise_for_status.side_effect = HTTPError("Unauthorized")
+        request.return_value = response
+        with pytest.raises(HTTPError):
+            LingqApi("bad", "es")._GetSinglePage("https://www.lingq.com/api/v3/es/cards")
+        request.assert_called_once()
+
     @patch("requests.get")
     def test_get_lingqs_basic(self, requestsGetMock, lingqApiGetCardsResponse, sampleLingqObjects):
         page_1_response = lingqApiGetCardsResponse(
@@ -118,6 +156,18 @@ class TestLingqApi:
         assert "&status=0&status=1&status=2&status=3" not in requestsGetMock.call_args.kwargs["url"]
         api.GetLingqs(includeKnowns=False)
         assert "&status=0&status=1&status=2&status=3" in requestsGetMock.call_args.kwargs["url"]
+
+    @patch("requests.get")
+    def test_counts_lingqs_without_translation_hints(
+        self, requests_get, lingqApiGetCardsResponse, sampleLingqObjects
+    ):
+        sampleLingqObjects[1].translations = []
+        requests_get.return_value = lingqApiGetCardsResponse(sampleLingqObjects, 3)
+        api = LingqApi("key", "es")
+        assert len(api.GetLingqs(True)) == 2
+        assert api.skipped_no_hints == 1
+        assert len(api.GetLingqs(True)) == 2
+        assert api.skipped_no_hints == 1
 
     @patch("requests.get")
     def test_get_lingqs_paging(self, requestsGetMock, lingqApiGetCardsResponse, sampleLingqObjects):

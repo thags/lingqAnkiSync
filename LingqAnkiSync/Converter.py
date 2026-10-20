@@ -26,7 +26,9 @@ def AnkiCardsToLingqs(
     return lingqs
 
 
-def LingqsToAnkiCards(lingqs: List[Lingq], levelToInterval: Dict[str, int]) -> List[AnkiCard]:
+def LingqsToAnkiCards(
+    lingqs: List[Lingq], levelToInterval: Dict[str, int], importIntervals=None
+) -> List[AnkiCard]:
     ankiCards = []
     for lingq in lingqs:
         ankiCards.append(
@@ -34,8 +36,12 @@ def LingqsToAnkiCards(lingqs: List[Lingq], levelToInterval: Dict[str, int]) -> L
                 primaryKey=lingq.primaryKey,
                 word=lingq.word,
                 translations=lingq.translations,
-                interval=_LingqStatusToInterval(
-                    lingq.status, lingq.extendedStatus, levelToInterval
+                interval=(
+                    _ImportInterval(lingq.status, lingq.extendedStatus, importIntervals)
+                    if importIntervals is not None
+                    else _LingqStatusToInterval(
+                        lingq.status, lingq.extendedStatus, levelToInterval
+                    )
                 ),
                 level=LingqStatusToLevel(lingq.status, lingq.extendedStatus),
                 tags=lingq.tags,
@@ -45,6 +51,13 @@ def LingqsToAnkiCards(lingqs: List[Lingq], levelToInterval: Dict[str, int]) -> L
             )
         )
     return ankiCards
+
+
+def _ImportInterval(status: int, extendedStatus: int, rules) -> int:
+    rule = rules[LingqStatusToLevel(status, extendedStatus)]
+    if rule["mode"] == "fixed":
+        return rule["days"]
+    return random.randint(rule["min"], rule["max"])
 
 
 def CardCanIncreaseLevel(ankiCard: AnkiCard, levelToInterval: Dict[str, int]):

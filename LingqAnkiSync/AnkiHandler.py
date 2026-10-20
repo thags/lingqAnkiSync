@@ -1,5 +1,4 @@
 import os
-import time
 from aqt import mw
 from anki.notes import Note
 from anki.cards import Card
@@ -44,13 +43,28 @@ def _GetModelName(languageCode: str) -> str:
 
 
 def CreateNotesFromCards(
-    cards: List[AnkiCard], deckName: str, languageCode: str
+    cards: List[AnkiCard], deckName: str, languageCode: str, progressCallback=None
 ) -> int:
-    return sum(CreateNote(card, deckName, languageCode) == True for card in cards)
+    if progressCallback:
+        progressCallback(0, len(cards))
+    existing = set()
+    for cardId in mw.col.find_cards(f'deck:"{deckName}"'):
+        note = mw.col.get_card(cardId).note()
+        if (note.note_type() and note.note_type()["name"] == _GetModelName(languageCode)
+                and "LingqPK" in note and note["LingqPK"].isdigit()):
+            existing.add(int(note["LingqPK"]))
+    imported = 0
+    for processed, card in enumerate(cards, 1):
+        if card.primaryKey not in existing:
+            imported += CreateNote(card, deckName, languageCode, checkDuplicate=False)
+            existing.add(card.primaryKey)
+        if progressCallback and (processed % 25 == 0 or processed == len(cards)):
+            progressCallback(processed, len(cards))
+    return imported
 
 
-def CreateNote(card: AnkiCard, deckName: str, languageCode: str) -> bool:
-    if DoesDuplicateCardExistInDeck(card.primaryKey, deckName):
+def CreateNote(card: AnkiCard, deckName: str, languageCode: str, checkDuplicate=True) -> bool:
+    if checkDuplicate and DoesDuplicateCardExistInDeck(card.primaryKey, deckName, languageCode):
         return False
     CreateNoteTypeIfNotExist(languageCode)
 
@@ -71,12 +85,16 @@ def CreateNote(card: AnkiCard, deckName: str, languageCode: str) -> bool:
     note.note_type()["did"] = deck_id
     mw.col.add_note(note, deck_id)
     if card.interval > 0:
-        mw.col.sched.set_due_date([note.id], str(card.interval))
+        mw.col.sched.set_due_date(note.card_ids(), str(card.interval))
     return True
 
 
-def DoesDuplicateCardExistInDeck(lingqPk, deckName):
-    return len(mw.col.find_cards(f'deck:"{deckName}" LingqPK:"{lingqPk}"')) > 0
+def DoesDuplicateCardExistInDeck(lingqPk, deckName, languageCode=None):
+    for cardId in mw.col.find_cards(f'deck:"{deckName}" LingqPK:"{lingqPk}"'):
+        note_type = mw.col.get_card(cardId).note().note_type()
+        if languageCode is None or (note_type and note_type["name"] == _GetModelName(languageCode)):
+            return True
+    return False
 
 
 def CreateNoteType(languageCode: str):
@@ -122,22 +140,46 @@ def CreateNoteTypeIfNotExist(languageCode: str):
 
 def UpdateCardLevel(deckName: str, lingqPk: int, level: str):
     cardId = mw.col.find_cards(f'deck:"{deckName}" LingqPK:"{lingqPk}"')[0]
-    card = mw.col.get_card(cardId)
-    card.note()["LingqLevel"] = level
-    mw.col.update_note(card.note())
+    UpdateCardLevelById(cardId, level)
 
-    # Anki seems to miss a few of them if the updates aren't spaced out. This isn't a perfect solution
-    time.sleep(0.1)
+
+def UpdateCardLevelById(cardId: int, level: str):
+    card = mw.col.get_card(cardId)
+    note = card.note()
+    note["LingqLevel"] = level
+    mw.col.update_note(note)
 
 
 def GetAllCardsInDeck(deckName: str) -> List[AnkiCard]:
-    cards = []
-    cardIds = mw.col.find_cards(f'deck:"{deckName}"')
-    for cardId in cardIds:
+    return [card for _, card in IterCardsInDeck(deckName) if card is not None]
+
+
+def IterCardsInDeck(deckName: str, languageCode: str = None):
+    for cardId, card, _ in IterDeckCardDetails(deckName, languageCode):
+        yield cardId, card
+
+
+def IterDeckCardDetails(deckName: str, languageCode: str):
+    """Yield card ID, parsed card, and a reason when parsing is not possible."""
+    for cardId in mw.col.find_cards(f'deck:"{deckName}"'):
         card = mw.col.get_card(cardId)
-        card = _CreateAnkiCardObject(card, cardId)
-        cards.append(card)
-    return cards
+        note = card.note()
+        if languageCode and (not note.note_type() or note.note_type()["name"] != _GetModelName(languageCode)):
+            yield cardId, None, "other_note_type"
+            continue
+        if not all(field in note.keys() for field in (
+            "LingqPK", "LingqLevel", "Front", "Back", "Sentence", "LingqImportance"
+        )):
+            yield cardId, None, "invalid_details"
+            continue
+        if not note["LingqPK"].strip().isdigit() or not note["LingqLevel"].strip():
+            yield cardId, None, "invalid_details"
+            continue
+        yield cardId, _CreateAnkiCardObject(card, cardId), None
+
+
+def CountCardsInDeck(deckName: str) -> int:
+    return len(mw.col.find_cards(f'deck:"{deckName}"'))
 
 
 def GetAllDeckNames() -> List[str]:

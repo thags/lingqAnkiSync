@@ -1,21 +1,24 @@
 .card {
     font-size: 16px;
     text-align: left;
-    background-color: rgb(237, 237, 237);
+    background-color: #ededed;
+    color: #202124;
 }
 
 .card.nightMode {
-    background-color: rgb(237, 237, 237);
+    background-color: #202124;
+    color: #f1f3f4;
 }
 
 .flashcard {
     display: block;
-    padding: 0 24px 20px;
+    padding: 0 16px 20px;
     min-height: 200px;
     max-width: 500px;
     margin: 0 auto;
     border-radius: 10px;
     background-color: rgb(255, 255, 255);
+    color: #202124;
     box-shadow: 0 7px 10px -5px rgba(25, 90, 160, 0.5);
 }
 
@@ -31,7 +34,7 @@
 }
 
 .word {
-    color: #F8C01F;
+    color: #795400;
     font-size: 32px;
     font-weight: 700;
 }
@@ -39,12 +42,12 @@
 .definition {
     font-size: 24px;
     margin-bottom: 0;
-    color: rgb(0,0,0);
+    color: inherit;
 }
 
 .example-sentence {
     margin-top: 34px;
-    color: rgb(128, 128, 128);
+    color: #545b62;
 }
 
 hr {
@@ -78,9 +81,28 @@ hr {
 }
 
 .level {
-    color: #F8C01F;
+    color: #795400;
     font-family: 'American Typewriter', serif;
     margin-left: auto;
     margin-right: 5px;
     bottom:1px;
+}
+
+.card.nightMode .flashcard {
+    background-color: #303134;
+    color: #f1f3f4;
+    box-shadow: none;
+}
+
+.card.nightMode .word,
+.card.nightMode .level {
+    color: #ffcf66;
+}
+
+.card.nightMode .example-sentence {
+    color: #c4c7c5;
+}
+
+.card.nightMode a {
+    color: #a8c7fa;
 }

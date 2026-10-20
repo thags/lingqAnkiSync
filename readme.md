@@ -4,29 +4,31 @@
 
 See it on [AnkiWeb](https://ankiweb.net/shared/info/594879777)
 
+## Builds and releases
+
+Run `make build` from the repository root to create `LingqAnkiSync.ankiaddon`. Each push to `main`, including a merged pull request, builds the add-on and publishes it as a GitHub release with that archive attached. The first release is `v0.1.0`; later releases increase the patch number (for example, `v0.1.1`). Re-running the workflow for a commit that already has a version tag does not create another release. The version lives in the Git tag, not in `manifest.json`.
+
 ## Requirements
 
-You will need your lingq API key. You can get that [here](https://www.lingq.com/en/accounts/apikey/).
-
-The language code for the lingq language you want to sync with. Example: "es"
+You will need your [LingQ API key](https://www.lingq.com/en/accounts/apikey/) and an Anki deck dedicated to this language's LingQs.
 
 ## Usage
 
-A menu item to open the ui can be found under Tools > Import LingQs from LingQ.com.
+A menu item to open the dialog can be found under Tools > Import LingQs from LingQ.com.
 
-![MainUI](images/mainUI.png)
+Enter your LingQ API key, choose a language, and select the same dedicated Anki deck for both import and sync. The key is hidden in the dialog unless you select "Show API key". The add-on remembers the last deck selected for each language, along with your key and language.
 
-Input your lingq api key and language code (such as "es" for spanish), then select the deck you want to sync lingqs to or that you want to sync lingq level based on the card interval. (Currently you should create a new deck only used for lingq's and import into that new deck, and only sync from that deck).
+### Interval settings
+
+Click "Interval settings..." to set the import schedule and sync thresholds for the selected language. For each LingQ level, choose a fixed number of days or an inclusive range. A range picks a random number of days when a card is imported. The defaults match the add-on's previous import behavior. Changing import settings affects only newly imported cards; it does not reschedule existing Anki cards.
+
+The separate sync thresholds control when Anki review intervals change LingQ levels. For example, "Move to Familiar above 13 days" means an Anki interval of 14 days or more is eligible for that change. When decreases are allowed, an interval below the threshold for a card's current level makes it eligible to move down. Sync thresholds affect existing cards on the next sync. The settings dialog warns if newly imported cards could immediately qualify for a level change. Use "Restore defaults" and then "Save" to return to the original settings for that language.
 
 ### Import
 
-Click the "Import" button to import all of your lingqs for that language code into the selected anki deck.
+Click "Import" to fetch LingQs for that language and add new cards to the selected deck. "Also import known LingQs" includes words you have already marked as known in LingQ. These cards receive a longer initial review interval; importing again does not change existing Anki cards or their review history.
 
-Be patient, either of these operations will take some time. Once the operation completes you will see this screen and it will tell you how many Lingqs were imported.
-
-![Main Ui](images/importComplete.jpg)
-
-After import, your API key and language code should be preserved for the next time you want to import or sync!
+The progress window first shows how many LingQs have been fetched, then how many cards have been processed in Anki. The completion message reports cards added, cards already in the deck, and LingQs omitted because they have no translation hints.
 
 As you continue to use lingq.com and create new lingqs in your account, rerun the import in this addon to fetch the new lingqs into anki. This will not interfere with the level of your already-fetched anki cards.
 
@@ -34,7 +36,7 @@ If you want to re-import a word from LingQ into Anki, simply delete the card/not
 
 ## Sync
 
-Click the "Sync to Lingq" button to update the "level" on your lingqs based on the interval of the card in anki. (As a precaution this addon will not set a lower level in lingq unless "Allow Sync to downgrade LingQs" is checked).
+Click "Preview and sync" to check the selected deck before updating LingQ. If the deck has no cards for the selected language, the add-on warns you before syncing. The preview shows cards eligible for an increase or decrease, cards that need no change, cards with invalid LingQ details, and cards from other note types or languages. Confirm it to start sync. By default the add-on does not lower a LingQ level, even if you raised it directly on LingQ; these conflicts are reported. Check "Allow LingQ levels to decrease" to permit decreases. The final message reports what changed, what needed no change, and any failures, conflicts, or invalid cards. Successful cards save their new level in Anki as the sync runs, so rerunning after a network error retries the remaining cards.
 
 Note that you cannot manually set the due date on a card in anki and expect it to update the level in lingq. This is due to the way anki implements their "interval" value. The only way is to review the card.
 
@@ -52,17 +54,16 @@ As the name implies the goal is to sync between lingq and anki. This addon has t
       - 4 : 34
       - 'known' : 85
     - These numbers were chosen so that, with a default ease factor of 2.5, hitting "easy" during your anki review will guarantee that the card will increase in level when synced
-    - Currently these figures are not configurable via the UI
+    - Use "Interval settings..." to change import intervals and sync thresholds for each language.
 - Cards come with some nice default styling and a link to ContextoReverso
   - The default is spanish, you'll need to change the link in the back styling in your deck in Anki for other languages
 - You can modify the look of the card, but the fields that are generated are required and can not be altered at this time.
   - A FrontAudio and SentenceAudio field is included in the template so you can populate with AwesomeTTS/HyperTTS on your own
 - Sync lingq level based on the interval of the anki card.
   - This will update your level on LingQ.
-  - This uses the reverse of the level : interval shown above.
-  - For example, if your card interval is 21, then it will set your level as 3
-  - Syncs can be set to increase-only (as a precaution) or do a full sync
-  - Syncs can take a long time as the LingQ API is quite sensitive. Be patient.
+  - Sync increases or decreases at most one level per card on each run.
+  - By default sync will not lower a level already set on LingQ. You can allow decreases in the dialog.
+  - Rate limits can make large syncs slow. The progress window shows retry waits.
 
 ## Why does it exist?
 
@@ -76,7 +77,6 @@ Lingq is a great tool for reading in your target language, but I prefer to use a
 ## Future Goals
 
 - Import to custom note type.
-- Allow user to define what interval relates to what lingq level.
 - Logging
 - Save settings for each language synced with lingq (what deck, note type, etc)
 - Allow to "sign in" with username and password instead of needing to copy / paste API key

@@ -1,0 +1,54 @@
+name: Release Anki add-on
+
+on:
+  push:
+    branches:
+      - main
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-main
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source and tags
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.11'
+
+      - name: Choose patch version
+        id: version
+        run: |
+          tag="$(python next_release_version.py)"
+          printf 'tag=%s\n' "$tag" >> "$GITHUB_OUTPUT"
+          if [ -z "$tag" ]; then
+            echo 'This commit already has a version tag; skipping release.'
+          fi
+
+      - name: Build add-on
+        if: steps.version.outputs.tag != ''
+        run: |
+          make build
+          unzip -t LingqAnkiSync.ankiaddon
+
+      - name: Publish GitHub release
+        if: steps.version.outputs.tag != ''
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.version.outputs.tag }}
+          TARGET: ${{ github.sha }}
+        run: |
+          gh release create "$TAG" LingqAnkiSync.ankiaddon \
+            --target "$TARGET" \
+            --title "$TAG" \
+            --generate-notes
